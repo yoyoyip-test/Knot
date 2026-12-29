@@ -1,7 +1,7 @@
 // ==========================================
 // 1. Supabase 連線設定（請填入你的兩條鎖匙）
 // ==========================================
-const SUPABASE_URL = 'https://yvnxdmmbtznsyhxzwpzx.supabase.co/rest/v1/';
+const SUPABASE_URL = 'https://yvnxdmmbtznsyhxzwpzx.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl2bnhkbW1idHpuc3loeHp3cHp4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMjc5MzMsImV4cCI6MjExMjYwMzkzM30.FDO38H1-u0G37mHvoKnu1zXFVmrfidUAaX56HEzJ_J0';
 
 let sb = null;
