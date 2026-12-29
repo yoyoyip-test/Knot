@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#F6F2EC" />
+  <title>KNOT 預約與課節管理</title>
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <!-- 登入畫面 -->
+  <div id="auth-screen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="brand-mark">KNOT</div>
+      <h1 class="auth-title">預約與課節管理系統</h1>
+      <p class="auth-sub">無需記憶密碼，一次登入長效保持</p>
+
+      <div id="config-warning" class="alert-box hidden">
+        尚未填寫 Supabase 連線資料，請於 <code>app.js</code> 頂部填入 <strong>Project URL</strong> 及 <strong>Publishable Key</strong>。
+      </div>
+
+      <button id="btn-google-login" class="btn btn-primary btn-full" type="button">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        以 Google 帳戶一鍵登入
+      </button>
+
+      <div class="divider"><span>或使用電郵 6 位數驗證碼</span></div>
+
+      <div id="otp-step-1">
+        <label class="field-label" for="auth-email">電郵地址</label>
+        <input id="auth-email" class="input" type="email" placeholder="example@email.com" autocomplete="email" />
+        <button id="btn-send-otp" class="btn btn-outline btn-full mt-10" type="button">發送 6 位數驗證碼</button>
+      </div>
+
+      <div id="otp-step-2" class="hidden">
+        <p class="otp-hint">驗證碼已發送至 <strong id="otp-email-display"></strong></p>
+        <label class="field-label" for="auth-otp">輸入 6 位數驗證碼</label>
+        <input id="auth-otp" class="input otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
+        <button id="btn-verify-otp" class="btn btn-primary btn-full mt-10" type="button">驗證並登入</button>
+        <button id="btn-otp-back" class="btn btn-ghost btn-full mt-6" type="button">返回修改電郵</button>
+      </div>
+
+      <p class="pwa-tip">提示：登入後可透過瀏覽器「加入主畫面」，日後如應用程式般一鍵開啟。</p>
+    </div>
+  </div>
+
+  <!-- 主應用程式外殼 -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- 固定頂部欄（含原生下拉式角色切換） -->
+    <header class="topbar">
+      <div class="space-switcher" id="space-switcher">
+        <button id="space-trigger" class="space-trigger" type="button" aria-expanded="false">
+          <span id="space-avatar" class="space-avatar">KN</span>
+          <span class="space-meta">
+            <span id="space-name" class="space-name">載入中</span>
+            <span id="space-role" class="space-role">商戶空間</span>
+          </span>
+          <svg class="ic chevron-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="space-dropdown" class="space-dropdown hidden" role="menu"></div>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-privacy" class="icon-btn" type="button" title="隱藏或顯示金額">
+          <svg id="ic-eye-open" class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          <svg id="ic-eye-off" class="ic hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.35"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+        </button>
+        <button id="btn-quick-add" class="icon-btn primary-icon-btn" type="button" title="快速新增">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 系統狀態橫幅（寬限凍結／即將到期） -->
+    <div id="status-banner" class="status-banner hidden"></div>
+
+    <!-- 主內容區 -->
+    <main id="main-content" class="main-content"></main>
+
+    <!-- 固定底部 4 格導航欄 -->
+    <nav id="bottom-nav" class="bottom-nav"></nav>
+  </div>
+
+  <!-- 底部抽屜表單 -->
+  <div id="sheet-backdrop" class="sheet-backdrop hidden">
+    <div class="sheet-panel" role="dialog" aria-modal="true">
+      <div class="sheet-head">
+        <h2 id="sheet-title" class="sheet-title"></h2>
+        <button id="sheet-close" class="icon-btn" type="button" aria-label="關閉">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="sheet-body" class="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- 輕提示 Toast -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
