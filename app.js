@@ -51,7 +51,8 @@ function normalizePhone(raw) {
 }
 
 function phoneToInternalEmail(normPhone) {
-  return `${normPhone}@phone.knot.hk`;
+  return `knot${normPhone}@gmail.com`;
+};
 }
 
 function formatDisplayPhone(userOrPhone) {
