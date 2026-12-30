@@ -1,7 +1,7 @@
 // ==========================================
 // 1. Supabase 連線設定（第 4 行已預填，只需填入第 5 行 Publishable Key）
 // ==========================================
-const SUPABASE_URL = 'https://yvnxdmmbtznsyhxzwpzx.supabase.co/rest/v1/';
+const SUPABASE_URL = 'https://yvnxdmmbtznsyhxzwpzx.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_OVHSr8ELVXuK9ICr6GjNGw_-blCsB5R';
 
 let sb = null;
