@@ -7,40 +7,109 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="theme-color" content="#F6F2EC" />
   <title>KNOT 預約與課節管理</title>
-  <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./style.css?v=4" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
-  <!-- 登入畫面 -->
+  <!-- 登入／註冊／自助重設密碼畫面（電話號碼數字鍵盤＋自設密碼） -->
   <div id="auth-screen" class="auth-screen hidden">
     <div class="auth-card">
       <div class="brand-mark">KNOT</div>
       <h1 class="auth-title">預約與課節管理系統</h1>
-      <p class="auth-sub">無需記憶密碼，一次登入長效保持</p>
+      <p class="auth-sub">電話號碼登入，一次登入長效保持</p>
 
       <div id="config-warning" class="alert-box hidden">
-        尚未填寫 Supabase 連線資料，請於 <code>app.js</code> 頂部填入 <strong>Project URL</strong> 及 <strong>Publishable Key</strong>。
+        請於 GitHub 打開 <code>app.js</code>，在第 5 行貼上你的 Supabase <strong>Publishable Key</strong> 並儲存。
       </div>
 
-      <button id="btn-google-login" class="btn btn-primary btn-full" type="button">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
-        以 Google 帳戶一鍵登入
-      </button>
-
-      <div class="divider"><span>或使用電郵 6 位數驗證碼</span></div>
-
-      <div id="otp-step-1">
-        <label class="field-label" for="auth-email">電郵地址</label>
-        <input id="auth-email" class="input" type="email" placeholder="example@email.com" autocomplete="email" />
-        <button id="btn-send-otp" class="btn btn-outline btn-full mt-10" type="button">發送 6 位數驗證碼</button>
+      <div id="auth-tabs" class="auth-tabs" role="tablist">
+        <button id="tab-login" class="auth-tab active" type="button">登入帳戶</button>
+        <button id="tab-signup" class="auth-tab" type="button">註冊新帳戶</button>
       </div>
 
-      <div id="otp-step-2" class="hidden">
-        <p class="otp-hint">驗證碼已發送至 <strong id="otp-email-display"></strong></p>
-        <label class="field-label" for="auth-otp">輸入 6 位數驗證碼</label>
-        <input id="auth-otp" class="input otp-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" />
-        <button id="btn-verify-otp" class="btn btn-primary btn-full mt-10" type="button">驗證並登入</button>
-        <button id="btn-otp-back" class="btn btn-ghost btn-full mt-6" type="button">返回修改電郵</button>
+      <div id="auth-error" class="alert-box hidden"></div>
+      <div id="auth-success" class="ok-box hidden"></div>
+
+      <!-- 登入／註冊表單 -->
+      <form id="auth-form" autocomplete="on">
+        <label class="field-label" for="auth-phone">香港電話號碼（8 位數字）</label>
+        <div class="phone-wrap">
+          <span class="phone-prefix">+852</span>
+          <input id="auth-phone" class="input phone-input" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="11" placeholder="91234567" autocomplete="tel-national" required />
+        </div>
+
+        <div id="signup-name-wrap" class="hidden">
+          <label class="field-label" for="auth-name">稱呼／姓名（選填）</label>
+          <input id="auth-name" class="input" type="text" placeholder="例如：陳太 / 林教練" autocomplete="name" />
+        </div>
+
+        <label class="field-label" for="auth-password">密碼（至少 6 個字元）</label>
+        <div class="pw-wrap">
+          <input id="auth-password" class="input pw-input" type="password" placeholder="請輸入自設密碼" minlength="6" autocomplete="current-password" required />
+          <button id="btn-toggle-pw" class="pw-eye" type="button" aria-label="顯示或隱藏密碼">顯示</button>
+        </div>
+
+        <!-- 註冊專用：保安提示問題（供日後自助重設密碼，不經導師） -->
+        <div id="signup-qa-wrap" class="hidden">
+          <div class="qa-box mt-10">
+            <div class="qa-title">忘記密碼自助驗證（僅供本人使用）</div>
+            <label class="field-label" for="auth-qa-select">選擇保安提示問題</label>
+            <select id="auth-qa-select" class="select">
+              <option value="我最喜愛的食物或飲品？">我最喜愛的食物或飲品？</option>
+              <option value="我小時候就讀的小學名稱？">我小時候就讀的小學名稱？</option>
+              <option value="我最難忘的一次旅行地點？">我最難忘的一次旅行地點？</option>
+              <option value="我第一位好朋友或寵物名字？">我第一位好朋友或寵物名字？</option>
+              <option value="__custom__">自行輸入問題...</option>
+            </select>
+            <input id="auth-qa-custom" class="input mt-6 hidden" type="text" placeholder="請輸入你的自訂提示問題" />
+
+            <label class="field-label" for="auth-qa-answer">保安答案（忘記密碼時核對用）</label>
+            <input id="auth-qa-answer" class="input" type="text" placeholder="請輸入容易記住的答案" />
+            <p class="qa-note">導師及商戶均無法查看或重設你的密碼，保障課節紀錄公正。</p>
+          </div>
+        </div>
+
+        <button id="btn-auth-submit" class="btn btn-primary btn-full mt-14" type="submit">立即登入</button>
+
+        <div id="forgot-link-wrap" class="text-center mt-10">
+          <button id="btn-go-forgot" class="btn btn-ghost btn-sm" type="button">忘記密碼？自助重設</button>
+        </div>
+      </form>
+
+      <!-- 自助重設密碼表單（全自助，不經導師） -->
+      <div id="forgot-panel" class="hidden">
+        <div class="row mb-8">
+          <strong style="font-size:15px;">自助重設密碼</strong>
+          <button id="btn-back-login" class="btn btn-ghost btn-sm" type="button">返回登入</button>
+        </div>
+        <p class="muted" style="margin:0 0 8px;">透過註冊時設定的保安問題即時重設，全程不經導師。</p>
+
+        <div id="fp-step-1">
+          <label class="field-label" for="fp-phone">已註冊的香港電話號碼</label>
+          <div class="phone-wrap">
+            <span class="phone-prefix">+852</span>
+            <input id="fp-phone" class="input phone-input" type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="11" placeholder="91234567" />
+          </div>
+          <button id="btn-fp-next" class="btn btn-primary btn-full mt-14" type="button">查詢我的保安問題</button>
+        </div>
+
+        <div id="fp-step-2" class="hidden">
+          <div class="qa-box">
+            <div class="muted">你的保安提示問題：</div>
+            <strong id="fp-question-text" style="display:block;margin-top:4px;font-size:14.5px;"></strong>
+          </div>
+          <label class="field-label" for="fp-answer">輸入保安答案</label>
+          <input id="fp-answer" class="input" type="text" placeholder="請輸入當初設定的答案" />
+          <label class="field-label" for="fp-new-pw">設定新密碼（至少 6 個字元）</label>
+          <div class="pw-wrap">
+            <input id="fp-new-pw" class="input pw-input" type="password" placeholder="請輸入新密碼" minlength="6" />
+            <button id="btn-toggle-fp-pw" class="pw-eye" type="button">顯示</button>
+          </div>
+          <button id="btn-fp-confirm" class="btn btn-primary btn-full mt-14" type="button">核對並重設密碼</button>
+          <button id="btn-fp-prev" class="btn btn-ghost btn-full mt-6" type="button">重新輸入電話號碼</button>
+        </div>
+
+        <p class="pwa-tip">如同時忘記保安答案，請聯絡平台客服核實身份協助重設（導師無權操作）。</p>
       </div>
 
       <p class="pwa-tip">提示：登入後可透過瀏覽器「加入主畫面」，日後如應用程式般一鍵開啟。</p>
@@ -100,6 +169,6 @@
   <!-- 輕提示 Toast -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>

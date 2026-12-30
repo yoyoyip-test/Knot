@@ -1,11 +1,13 @@
 // ==========================================
-// 1. Supabase 連線設定（請填入你的兩條鎖匙）
+// 1. Supabase 連線設定（第 4 行已預填，只需填入第 5 行 Publishable Key）
 // ==========================================
-const SUPABASE_URL = 'https://yvnxdmmbtznsyhxzwpzx.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl2bnhkbW1idHpuc3loeHp3cHp4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwMjc5MzMsImV4cCI6MjExMjYwMzkzM30.FDO38H1-u0G37mHvoKnu1zXFVmrfidUAaX56HEzJ_J0';
+const SUPABASE_URL = 'https://mbtznsyhxzwpzx.supabase.co';
+const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
 
 let sb = null;
 const state = {
+  authMode: 'login', // 'login' | 'signup'
+  fpPhone: '',
   user: null,
   profile: null,
   spaces: [],       // { type: 'shop'|'family'|'admin', id, name, roleLabel, shop?, perms? }
@@ -32,7 +34,7 @@ const state = {
 };
 
 // ==========================================
-// 2. 通用工具與 SVG 圖示
+// 2. 電話號碼標準化與通用工具
 // ==========================================
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
@@ -41,26 +43,60 @@ const fmtDate = (d) => d ? String(d).slice(0, 10) : '不設期限';
 const todayStr = () => new Date().toISOString().slice(0, 10);
 const ymStr = () => new Date().toISOString().slice(0, 7);
 
+function normalizePhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 8) return '852' + digits;
+  if (digits.length === 11 && digits.startsWith('852')) return digits;
+  return '';
+}
+
+function phoneToInternalEmail(normPhone) {
+  return `${normPhone}@phone.knot.hk`;
+}
+
+function formatDisplayPhone(userOrPhone) {
+  let raw = typeof userOrPhone === 'string'
+    ? userOrPhone
+    : (state.profile?.phone || userOrPhone?.user_metadata?.phone || userOrPhone?.email?.split('@')[0] || '');
+  const d = String(raw).replace(/\D/g, '');
+  if (d.length === 11 && d.startsWith('852')) return `+852 ${d.slice(3, 7)} ${d.slice(7)}`;
+  if (d.length === 8) return `+852 ${d.slice(0, 4)} ${d.slice(4)}`;
+  return raw || '未設定電話';
+}
+
 function toast(msg) {
   const el = $('toast');
   el.textContent = msg;
   el.classList.remove('hidden');
   clearTimeout(window._tTimer);
-  window._tTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+  window._tTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+}
+
+function showAuthError(msg) {
+  const el = $('auth-error');
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function showAuthSuccess(msg) {
+  const el = $('auth-success');
+  if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.remove('hidden');
 }
 
 const ICONS = {
   cal: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
   users: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
   wallet: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M16 12h4"/></svg>',
-  gear: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  gear: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
   bell: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
   left: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>',
   right: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="9 18 15 12 9 6"/></svg>',
   tri: '<svg class="tri" viewBox="0 0 24 24" fill="currentColor"><polygon points="8,5 19,12 8,19"/></svg>',
   search: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
-  wa: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
-  lock: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>'
+  wa: '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>'
 };
 
 function openSheet(title, html) {
@@ -87,16 +123,16 @@ function daysUntil(dateStr) {
 }
 
 // ==========================================
-// 3. 初始化與登入驗證（Google + Email OTP）
+// 3. 初始化與電話號碼＋密碼驗證（含自助保安問題重設）
 // ==========================================
 async function init() {
   bindStaticEvents();
-  if (!SUPABASE_URL.startsWith('http') || SUPABASE_ANON_KEY === 'YOUR_SUPABASE_ANON_KEY') {
+  if (!SUPABASE_URL.startsWith('http') || SUPABASE_ANON_KEY === 'YOUR_SUPABASE_ANON_KEY' || !SUPABASE_ANON_KEY.trim()) {
     $('auth-screen').classList.remove('hidden');
     $('config-warning').classList.remove('hidden');
     return;
   }
-  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  sb = window.supabase.createClient(SUPABASE_URL.trim(), SUPABASE_ANON_KEY.trim(), {
     auth: { persistSession: true, autoRefreshToken: true }
   });
 
@@ -114,42 +150,187 @@ async function init() {
   });
 }
 
+function setAuthMode(mode) {
+  state.authMode = mode;
+  showAuthError('');
+  showAuthSuccess('');
+  $('forgot-panel').classList.add('hidden');
+  $('auth-tabs').classList.remove('hidden');
+  $('auth-form').classList.remove('hidden');
+  $('tab-login').classList.toggle('active', mode === 'login');
+  $('tab-signup').classList.toggle('active', mode === 'signup');
+  $('signup-name-wrap').classList.toggle('hidden', mode !== 'signup');
+  $('signup-qa-wrap').classList.toggle('hidden', mode !== 'signup');
+  $('forgot-link-wrap').classList.toggle('hidden', mode !== 'login');
+  $('btn-auth-submit').textContent = mode === 'login' ? '立即登入' : '註冊並立即登入';
+  $('auth-password').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+}
+
+function getSelectedQuestion() {
+  const sel = $('auth-qa-select').value;
+  return sel === '__custom__' ? $('auth-qa-custom').value.trim() : sel;
+}
+
 function bindStaticEvents() {
   $('sheet-close').onclick = closeSheet;
   $('sheet-backdrop').onclick = (e) => { if (e.target.id === 'sheet-backdrop') closeSheet(); };
 
-  $('btn-google-login').onclick = async () => {
-    if (!sb) return toast('請先完成 Supabase 連線設定');
-    const { error } = await sb.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin + window.location.pathname }
-    });
-    if (error) toast('Google 登入失敗：' + error.message);
+  // 只允許輸入數字，保持手機鍵盤輸入清爽
+  [$('auth-phone'), $('fp-phone')].forEach((inp) => {
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, '').slice(0, 11); });
+  });
+
+  // 密碼顯示／隱藏切換
+  $('btn-toggle-pw').onclick = () => {
+    const inp = $('auth-password');
+    const isPw = inp.type === 'password';
+    inp.type = isPw ? 'text' : 'password';
+    $('btn-toggle-pw').textContent = isPw ? '隱藏' : '顯示';
+  };
+  $('btn-toggle-fp-pw').onclick = () => {
+    const inp = $('fp-new-pw');
+    const isPw = inp.type === 'password';
+    inp.type = isPw ? 'text' : 'password';
+    $('btn-toggle-fp-pw').textContent = isPw ? '隱藏' : '顯示';
   };
 
-  $('btn-send-otp').onclick = async () => {
-    if (!sb) return toast('請先完成 Supabase 連線設定');
-    const email = $('auth-email').value.trim();
-    if (!email) return toast('請輸入電郵地址');
-    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-    if (error) return toast('發送失敗：' + error.message);
-    $('otp-email-display').textContent = email;
-    $('otp-step-1').classList.add('hidden');
-    $('otp-step-2').classList.remove('hidden');
-    toast('6 位數驗證碼已發送，請檢查電郵');
+  $('auth-qa-select').onchange = () => {
+    $('auth-qa-custom').classList.toggle('hidden', $('auth-qa-select').value !== '__custom__');
   };
 
-  $('btn-otp-back').onclick = () => {
-    $('otp-step-2').classList.add('hidden');
-    $('otp-step-1').classList.remove('hidden');
+  $('tab-login').onclick = () => setAuthMode('login');
+  $('tab-signup').onclick = () => setAuthMode('signup');
+
+  // 切換至自助重設密碼
+  $('btn-go-forgot').onclick = () => {
+    showAuthError('');
+    showAuthSuccess('');
+    $('auth-tabs').classList.add('hidden');
+    $('auth-form').classList.add('hidden');
+    $('forgot-panel').classList.remove('hidden');
+    $('fp-step-1').classList.remove('hidden');
+    $('fp-step-2').classList.add('hidden');
+    $('fp-phone').value = $('auth-phone').value;
+  };
+  $('btn-back-login').onclick = () => setAuthMode('login');
+  $('btn-fp-prev').onclick = () => {
+    showAuthError('');
+    $('fp-step-2').classList.add('hidden');
+    $('fp-step-1').classList.remove('hidden');
   };
 
-  $('btn-verify-otp').onclick = async () => {
-    const email = $('auth-email').value.trim();
-    const token = $('auth-otp').value.trim();
-    if (token.length < 6) return toast('請輸入完整 6 位數驗證碼');
-    const { error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
-    if (error) return toast('驗證碼錯誤或已過期');
+  // 自助重設第 1 步：以電話查閱本人保安問題
+  $('btn-fp-next').onclick = async () => {
+    showAuthError('');
+    if (!sb) return showAuthError('尚未填入 Publishable Key');
+    const norm = normalizePhone($('fp-phone').value);
+    if (!norm) return showAuthError('請輸入正確的 8 位香港電話號碼（例如：91234567）');
+
+    $('btn-fp-next').disabled = true;
+    try {
+      const { data, error } = await sb.rpc('get_security_question_by_phone', { p_phone: norm });
+      if (error) return showAuthError('查詢失敗：' + error.message);
+      if (!data?.found) return showAuthError('找不到此電話號碼的保安問題設定，請檢查號碼是否正確。');
+      state.fpPhone = norm;
+      $('fp-question-text').textContent = data.question;
+      $('fp-answer').value = '';
+      $('fp-new-pw').value = '';
+      $('fp-step-1').classList.add('hidden');
+      $('fp-step-2').classList.remove('hidden');
+    } finally {
+      $('btn-fp-next').disabled = false;
+    }
+  };
+
+  // 自助重設第 2 步：核對答案並直接重設密碼
+  $('btn-fp-confirm').onclick = async () => {
+    showAuthError('');
+    const ans = $('fp-answer').value.trim();
+    const newPw = $('fp-new-pw').value;
+    if (!ans) return showAuthError('請輸入保安答案');
+    if (newPw.length < 6) return showAuthError('新密碼須至少 6 個字元');
+
+    $('btn-fp-confirm').disabled = true;
+    try {
+      const { data, error } = await sb.rpc('reset_password_with_qa', {
+        p_phone: state.fpPhone, p_answer: ans, p_new_password: newPw
+      });
+      if (error) return showAuthError('重設失敗：' + error.message);
+      if (!data?.ok) return showAuthError(data?.msg || '保安答案不正確，請再試');
+      setAuthMode('login');
+      $('auth-phone').value = state.fpPhone.slice(-8);
+      $('auth-password').value = '';
+      showAuthSuccess('密碼已重設成功！請用新密碼即時登入。');
+    } finally {
+      $('btn-fp-confirm').disabled = false;
+    }
+  };
+
+  // 登入／註冊提交
+  $('auth-form').onsubmit = async (e) => {
+    e.preventDefault();
+    showAuthError('');
+    showAuthSuccess('');
+    if (!sb) return showAuthError('尚未填入 Publishable Key，請先更新 GitHub 上嘅 app.js 第 5 行。');
+
+    const normPhone = normalizePhone($('auth-phone').value);
+    if (!normPhone) return showAuthError('請輸入正確的 8 位香港電話號碼（例如：91234567）');
+
+    const password = $('auth-password').value;
+    if (password.length < 6) return showAuthError('密碼長度須至少 6 個字元');
+
+    const internalEmail = phoneToInternalEmail(normPhone);
+    const btn = $('btn-auth-submit');
+    btn.disabled = true;
+    btn.textContent = '處理中...';
+
+    try {
+      if (state.authMode === 'login') {
+        const { data, error } = await sb.auth.signInWithPassword({ email: internalEmail, password });
+        if (error) {
+          const msg = error.message || '';
+          if (msg.includes('Invalid login credentials')) {
+            showAuthError('電話號碼或密碼不正確；如首次使用，請按上方「註冊新帳戶」。');
+          } else if (msg.includes('Email not confirmed')) {
+            showAuthError('請先於 Supabase 關閉「Confirm email」開關並按 Save 後再試。');
+          } else {
+            showAuthError('登入失敗：' + msg);
+          }
+        } else if (data?.user && !state.user) {
+          await onSignedIn(data.user);
+        }
+      } else {
+        const qaQ = getSelectedQuestion();
+        const qaA = $('auth-qa-answer').value.trim();
+        const displayName = $('auth-name').value.trim() || normPhone.slice(-8);
+        if (!qaQ) return showAuthError('請選擇或輸入保安提示問題');
+        if (!qaA) return showAuthError('請輸入保安答案（供忘記密碼時自助重設用）');
+
+        const { data, error } = await sb.auth.signUp({
+          email: internalEmail,
+          password,
+          options: { data: { phone: normPhone, full_name: displayName } }
+        });
+        if (error) {
+          const msg = error.message || '';
+          if (msg.includes('already registered')) {
+            showAuthError('此電話號碼已註冊。請切換至「登入帳戶」，或按「忘記密碼」自助重設。');
+          } else {
+            showAuthError('註冊失敗：' + msg);
+          }
+        } else if (data?.session?.user) {
+          // 寫入保安提示問題（經加密儲存，導師及他人皆無權查閱）
+          await sb.rpc('set_my_security_qa', { p_phone: normPhone, p_question: qaQ, p_answer: qaA });
+          toast('註冊成功，歡迎使用 KNOT');
+          if (!state.user) await onSignedIn(data.session.user);
+        } else {
+          showAuthError('帳戶已建立，但 Supabase 仍開啟了「Confirm email」開關。請到 Supabase 關閉該開關並按 Save 後再重新註冊。');
+        }
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = state.authMode === 'login' ? '立即登入' : '註冊並立即登入';
+    }
   };
 
   // 原生下拉式空間切換（點擊外部自動關閉）
@@ -184,6 +365,19 @@ async function onSignedIn(user) {
   $('auth-screen').classList.add('hidden');
   $('app-shell').classList.remove('hidden');
 
+  const inferredPhone = user.user_metadata?.phone || (user.email || '').split('@')[0];
+  const { data: existingProf } = await sb.from('profiles').select('id, phone').eq('id', user.id).maybeSingle();
+  if (!existingProf) {
+    await sb.from('profiles').insert({
+      id: user.id,
+      email: user.email,
+      phone: inferredPhone,
+      full_name: user.user_metadata?.full_name || inferredPhone.slice(-8)
+    });
+  } else if (!existingProf.phone && inferredPhone) {
+    await sb.from('profiles').update({ phone: inferredPhone }).eq('id', user.id);
+  }
+
   // 檢查 URL 是否有家長邀請碼 (?invite=XXXX)
   const params = new URLSearchParams(window.location.search);
   const invite = params.get('invite');
@@ -205,7 +399,7 @@ async function loadSpaces() {
     sb.from('clients').select('id').eq('parent_user_id', state.user.id)
   ]);
 
-  state.profile = prof || { email: state.user.email, is_platform_admin: false };
+  state.profile = prof || { email: state.user.email, phone: state.user.user_metadata?.phone, is_platform_admin: false };
   if (eb) state.earlyBird = eb;
 
   const spaces = [];
@@ -408,11 +602,11 @@ function renderMain() {
   else if (t === 'fam_schedule') renderFamilySchedule();
   else if (t === 'fam_packages') renderFamilyPackages();
   else if (t === 'fam_notices') renderFamilyNotices();
-  else if (t === 'fam_settings') renderAccountSettings();
+  else if (t === 'fam_settings') renderAccountSettings(false);
   else if (t === 'adm_orders') renderAdminOrders();
   else if (t === 'adm_shops') renderAdminShops();
   else if (t === 'adm_promo') renderAdminPromo();
-  else renderAccountSettings();
+  else renderAccountSettings(true);
 }
 
 // ==========================================
@@ -692,7 +886,7 @@ function renderShopClients() {
     b.onclick = () => {
       const c = state.data.clients.find((x) => x.id === b.dataset.inviteCli);
       const link = `${window.location.origin}${window.location.pathname}?invite=${c.invite_code}`;
-      const msg = `你好！這是【${state.activeSpace.name}】為「${c.name}」建立的課節查詢連結：\n${link}\n點擊登入後即可隨時查閱剩餘節數、行程及續購套餐。`;
+      const msg = `你好！這是【${state.activeSpace.name}】為「${c.name}」建立的課節查詢連結：\n${link}\n點擊並以電話號碼登入後，即可隨時查閱剩餘節數、行程及續購套餐。`;
       if (c.phone) openWhatsApp(c.phone, msg);
       else { navigator.clipboard?.writeText(msg); toast('已複製家長邀請訊息'); }
     };
@@ -713,7 +907,7 @@ function openClientSheet(c) {
     <label class="field-label">家長姓名</label>
     <input id="c-parent" class="input" value="${esc(c?.parent_name || '')}" />
     <label class="field-label">家長 WhatsApp 電話（含 852）</label>
-    <input id="c-phone" class="input" value="${esc(c?.phone || '852')}" />
+    <input id="c-phone" class="input" type="tel" inputmode="numeric" value="${esc(c?.phone || '852')}" />
     <label class="field-label">狀態</label>
     <select id="c-status" class="select">
       <option value="active" ${c?.status === 'active' ? 'selected' : ''}>在讀</option>
@@ -722,7 +916,7 @@ function openClientSheet(c) {
     </select>
     <label class="field-label">套票到期日（選填）</label>
     <input id="c-exp" class="input" type="date" value="${c?.sessions_expire_at || ''}" />
-    ${!c ? `<label class="field-label">初始節數</label><input id="c-init-sess" class="input" type="number" value="4" />` : `
+    ${!c ? `<label class="field-label">初始節數</label><input id="c-init-sess" class="input" type="number" inputmode="numeric" value="4" />` : `
       <label class="field-label">手動調整節數（現餘 ${c.remaining_sessions} 節，填正數加節、負數扣節）</label>
       <input id="c-delta" class="input" type="number" placeholder="0" ${frozen ? 'max="0"' : ''} />
       <input id="c-reason" class="input mt-6" placeholder="調整原因（將寫入堂數總帳）" />
@@ -805,7 +999,6 @@ function renderShopFinance() {
   const ym = ymStr();
   const monthRev = d.payments.filter((p) => p.status === 'verified' && String(p.verified_at || p.created_at).startsWith(ym)).reduce((s, x) => s + Number(x.amount), 0);
 
-  // 導師本月已授課堂數統計
   const coachMap = {};
   d.bookings.filter((b) => b.status === 'completed' && b.booking_date.startsWith(ym)).forEach((b) => {
     const k = b.staff_name || '未指定導師';
@@ -886,7 +1079,7 @@ function renderShopFinance() {
 }
 
 // ==========================================
-// 7. 商戶端：設定（模組開關、套餐、分店、訂閱與隱藏 WhatsApp 付款）
+// 7. 商戶端：設定（模組開關、套餐、分店、訂閱、帳戶安全）
 // ==========================================
 function renderShopSettings() {
   const shop = state.activeSpace.shop;
@@ -914,7 +1107,7 @@ function renderShopSettings() {
       <label class="field-label">商戶名稱</label>
       <input id="st-name" class="input" value="${esc(shop.name)}" />
       <label class="field-label">商戶聯絡 WhatsApp（供家長續費查詢，例：85291234567）</label>
-      <input id="st-wa" class="input" value="${esc(shop.whatsapp_number || '')}" />
+      <input id="st-wa" class="input" type="tel" inputmode="numeric" value="${esc(shop.whatsapp_number || '')}" />
       <button id="save-shop" class="btn btn-primary btn-sm mt-10">儲存商戶資料</button>
     </div>
 
@@ -946,7 +1139,16 @@ function renderShopSettings() {
         </div>`).join('')}
     </div>
 
-    <button id="btn-logout" class="btn btn-outline btn-full">登出帳戶（${esc(state.user.email)}）</button>`;
+    <div class="card">
+      <h3 class="card-title">帳戶與密碼安全</h3>
+      <p class="muted mt-6">登入電話：<strong>${esc(formatDisplayPhone(state.user))}</strong></p>
+      <div class="row-wrap mt-10">
+        <button class="btn btn-outline btn-sm" id="btn-chg-pw">更改密碼</button>
+        <button class="btn btn-outline btn-sm" id="btn-upd-qa">更新保安提示問題</button>
+      </div>
+    </div>
+
+    <button id="btn-logout" class="btn btn-outline btn-full">登出帳戶</button>`;
 
   $('save-shop').onclick = async () => {
     await sb.from('shops').update({ name: $('st-name').value.trim(), whatsapp_number: $('st-wa').value.trim() }).eq('id', shop.id);
@@ -970,9 +1172,9 @@ function renderShopSettings() {
   $('add-pkg').onclick = () => {
     openSheet('新增收費套餐', `
       <label class="field-label">套餐名稱</label><input id="pk-name" class="input" placeholder="例如：常規月費 8 節" />
-      <label class="field-label">包含節數</label><input id="pk-sess" class="input" type="number" value="8" />
-      <label class="field-label">金額（HK$）</label><input id="pk-price" class="input" type="number" value="2200" />
-      <label class="field-label">有效日數（選填，留空為不限期）</label><input id="pk-days" class="input" type="number" placeholder="例如：60" />
+      <label class="field-label">包含節數</label><input id="pk-sess" class="input" type="number" inputmode="numeric" value="8" />
+      <label class="field-label">金額（HK$）</label><input id="pk-price" class="input" type="number" inputmode="numeric" value="2200" />
+      <label class="field-label">有效日數（選填，留空為不限期）</label><input id="pk-days" class="input" type="number" inputmode="numeric" placeholder="例如：60" />
       <button id="save-pkg" class="btn btn-primary btn-full mt-14">儲存套餐</button>`);
     $('save-pkg').onclick = async () => {
       await sb.from('packages').insert({
@@ -1004,6 +1206,8 @@ function renderShopSettings() {
       await loadSpaceData();
     };
   });
+  $('btn-chg-pw').onclick = openChangePasswordSheet;
+  $('btn-upd-qa').onclick = openUpdateQASheet;
   $('btn-logout').onclick = () => sb.auth.signOut();
 }
 
@@ -1012,7 +1216,7 @@ function openCreateShopSheet() {
     <label class="field-label">商戶／工作室名稱</label>
     <input id="ns-name" class="input" placeholder="例如：海洋游泳會" />
     <label class="field-label">聯絡 WhatsApp（含 852）</label>
-    <input id="ns-wa" class="input" placeholder="85291234567" />
+    <input id="ns-wa" class="input" type="tel" inputmode="numeric" placeholder="85291234567" value="${esc(state.profile?.phone || '')}" />
     <button id="ns-save" class="btn btn-primary btn-full mt-14">立即啟用 14 日免費試用</button>
   `);
   $('ns-save').onclick = async () => {
@@ -1042,10 +1246,20 @@ function bindKidPills() {
 
 function renderFamilySchedule() {
   const kids = state.data.familyClients;
+  const hasShop = state.spaces.some((s) => s.type === 'shop');
   if (!kids.length) {
-    $('main-content').innerHTML = `<div class="card"><h3 class="card-title">尚未綁定學員紀錄</h3>
-      <p class="muted mt-6">請點擊導師透過 WhatsApp 傳送的專屬連結，或手動輸入 8 位數邀請碼。</p>
-      <button class="btn btn-primary mt-10" id="go-bind">輸入邀請碼綁定</button></div>`;
+    $('main-content').innerHTML = `
+      ${!hasShop ? `<div class="card">
+        <h3 class="card-title">開始建立你的商戶空間</h3>
+        <p class="muted mt-6">如你是導師、教練或工作室店主，可立即建立商戶並享有 14 日免費試用。</p>
+        <button class="btn btn-primary btn-full mt-10" id="go-create-shop">+ 建立新商戶（免費試用 14 日）</button>
+      </div>` : ''}
+      <div class="card">
+        <h3 class="card-title">尚未綁定學員紀錄</h3>
+        <p class="muted mt-6">如你是家長，請點擊導師透過 WhatsApp 傳送的專屬連結，或手動輸入 8 位數邀請碼。</p>
+        <button class="btn btn-outline btn-full mt-10" id="go-bind">輸入邀請碼綁定</button>
+      </div>`;
+    if ($('go-create-shop')) $('go-create-shop').onclick = openCreateShopSheet;
     $('go-bind').onclick = openBindInviteSheet;
     return;
   }
@@ -1205,7 +1419,7 @@ function openBindInviteSheet() {
 }
 
 // ==========================================
-// 9. 平台管理員介面（核實 FPS 開通方案、設定隱藏 WhatsApp）
+// 9. 平台管理員介面與個人帳戶安全設定
 // ==========================================
 function renderAdminOrders() {
   const ords = state.data.adminOrders;
@@ -1242,7 +1456,7 @@ function renderAdminPromo() {
   $('main-content').innerHTML = `<div class="card">
     <h3 class="card-title">平台收款與開業優惠設定</h3>
     <label class="field-label">隱藏收款 WhatsApp 號碼（僅於商戶選購方案時派發）</label>
-    <input id="adm-wa" class="input" value="${esc(cfg.admin_whatsapp || '')}" />
+    <input id="adm-wa" class="input" type="tel" inputmode="numeric" value="${esc(cfg.admin_whatsapp || '')}" />
     <label class="field-label">開業首月 HK$98 優惠截止日期</label>
     <input id="adm-eb" class="input" type="date" value="${ebDate}" />
     <button id="save-adm" class="btn btn-primary btn-full mt-14">儲存平台設定</button>
@@ -1256,13 +1470,84 @@ function renderAdminPromo() {
   };
 }
 
-function renderAccountSettings() {
-  $('main-content').innerHTML = `<div class="card">
-    <h3 class="card-title">帳戶設定</h3>
-    <p class="muted mt-6">登入電郵：${esc(state.user.email)}</p>
-    <button id="btn-logout" class="btn btn-outline btn-full mt-10">登出帳戶</button>
-  </div>`;
+function renderAccountSettings(isAdminView) {
+  $('main-content').innerHTML = `
+    <div class="card">
+      <h3 class="card-title">帳戶與密碼安全</h3>
+      <p class="muted mt-6">登入電話：<strong>${esc(formatDisplayPhone(state.user))}</strong></p>
+      <div class="row-wrap mt-10">
+        <button class="btn btn-outline btn-sm" id="btn-chg-pw">更改密碼</button>
+        <button class="btn btn-outline btn-sm" id="btn-upd-qa">更新保安提示問題</button>
+      </div>
+      <button id="btn-logout" class="btn btn-outline btn-full mt-14">登出帳戶</button>
+    </div>
+    ${isAdminView ? `<div class="card">
+      <h3 class="card-title">平台客服後備：協助用戶重設密碼</h3>
+      <p class="muted mt-6">僅供用戶連保安答案都忘記時由平台管理員核實身份後協助（導師及商戶均無此權限）。</p>
+      <label class="field-label">用戶 8 位香港電話號碼</label>
+      <input id="adm-rst-phone" class="input" type="tel" inputmode="numeric" maxlength="11" placeholder="91234567" />
+      <label class="field-label">臨時密碼（至少 6 個字元）</label>
+      <input id="adm-rst-pw" class="input" type="text" placeholder="例如：882345" />
+      <button id="btn-adm-rst" class="btn btn-warn btn-full mt-14">重設該用戶密碼</button>
+    </div>` : ''}`;
+
+  $('btn-chg-pw').onclick = openChangePasswordSheet;
+  $('btn-upd-qa').onclick = openUpdateQASheet;
   $('btn-logout').onclick = () => sb.auth.signOut();
+
+  if ($('btn-adm-rst')) {
+    $('btn-adm-rst').onclick = async () => {
+      const norm = normalizePhone($('adm-rst-phone').value);
+      const pw = $('adm-rst-pw').value.trim();
+      if (!norm) return toast('請輸入正確的 8 位電話號碼');
+      if (pw.length < 6) return toast('臨時密碼須至少 6 個字元');
+      const { data, error } = await sb.rpc('admin_reset_user_password', { p_phone: norm, p_temp_password: pw });
+      if (error) return toast('重設失敗：' + error.message);
+      if (!data?.ok) return toast(data?.msg || '找不到該用戶');
+      $('adm-rst-phone').value = '';
+      $('adm-rst-pw').value = '';
+      toast('已重設密碼，請通知用戶登入後自行修改');
+    };
+  }
+}
+
+function openChangePasswordSheet() {
+  openSheet('更改登入密碼', `
+    <label class="field-label">輸入新密碼（至少 6 個字元）</label>
+    <input id="chg-pw-1" class="input" type="password" minlength="6" placeholder="請輸入新密碼" />
+    <label class="field-label">再次輸入新密碼</label>
+    <input id="chg-pw-2" class="input" type="password" minlength="6" placeholder="請再輸入一次" />
+    <button id="save-chg-pw" class="btn btn-primary btn-full mt-14">確認更改</button>
+  `);
+  $('save-chg-pw').onclick = async () => {
+    const p1 = $('chg-pw-1').value;
+    const p2 = $('chg-pw-2').value;
+    if (p1.length < 6) return toast('密碼長度須至少 6 個字元');
+    if (p1 !== p2) return toast('兩次輸入的密碼不一致');
+    const { error } = await sb.auth.updateUser({ password: p1 });
+    if (error) return toast('更改失敗：' + error.message);
+    closeSheet(); toast('密碼已更新');
+  };
+}
+
+function openUpdateQASheet() {
+  openSheet('更新保安提示問題', `
+    <p class="muted">用於忘記密碼時自助核對身份，全程不經導師。</p>
+    <label class="field-label">選擇或輸入問題</label>
+    <input id="upd-qa-q" class="input" placeholder="例如：我最喜愛的食物？" />
+    <label class="field-label">保安答案</label>
+    <input id="upd-qa-a" class="input" placeholder="請輸入答案" />
+    <button id="save-upd-qa" class="btn btn-primary btn-full mt-14">儲存保安設定</button>
+  `);
+  $('save-upd-qa').onclick = async () => {
+    const q = $('upd-qa-q').value.trim();
+    const a = $('upd-qa-a').value.trim();
+    if (!q || !a) return toast('請完整填寫問題及答案');
+    const norm = normalizePhone(state.profile?.phone || state.user.email.split('@')[0]);
+    const { error } = await sb.rpc('set_my_security_qa', { p_phone: norm, p_question: q, p_answer: a });
+    if (error) return toast('儲存失敗：' + error.message);
+    closeSheet(); toast('已更新保安提示問題');
+  };
 }
 
 init();
